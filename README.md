@@ -1,7 +1,7 @@
 # API Books (Express + TypeORM + PostgreSQL)
 
 API REST de gestion de livres, support de l'atelier **Déploiement, CI/CD et tests de pénétration**.
-👉 Le sujet de l'atelier est dans [`ATELIER.md`](./ATELIER.md).
+👉 Déployée sur un VPS, avec des tests de sécurité avant chaque déploiement : voir la documentation ci-dessous.
 
 ## Documentation
 
