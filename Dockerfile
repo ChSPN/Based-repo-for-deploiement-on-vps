@@ -5,8 +5,6 @@ RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
-# TEST : panne volontaire, la construction doit échouer
-RUN exit 1
 EXPOSE 3000
 # Ne pas tourner en root dans le container
 USER node
