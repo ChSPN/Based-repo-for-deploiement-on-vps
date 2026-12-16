@@ -14,6 +14,7 @@ const CATEGORIES = [
   { name: "Science-fiction", description: "Anticipation, space opera, dystopies" },
   { name: "Histoire", description: "Ouvrages historiques et biographies" },
   { name: "Informatique", description: "Programmation, architecture, DevOps" },
+  { name: "Poésie", description: "Recueils et anthologies" },
 ];
 
 const BOOKS = [
@@ -24,6 +25,7 @@ const BOOKS = [
   { title: "Sapiens", author: "Yuval Noah Harari", publishedYear: 2011, category: "Histoire" },
   { title: "Clean Code", author: "Robert C. Martin", publishedYear: 2008, category: "Informatique" },
   { title: "The Phoenix Project", author: "Gene Kim", publishedYear: 2013, category: "Informatique" },
+  { title: "Les Fleurs du mal", author: "Charles Baudelaire", publishedYear: 1857, category: "Poésie" },
 ];
 
 async function seed() {
