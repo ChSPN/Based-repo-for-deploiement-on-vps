@@ -107,3 +107,52 @@ ssh -t wns-server 'sudo cp /tmp/nginx-hote.conf /etc/nginx/sites-available/defau
 Test depuis Internet : `http://<IP>:<PORT WEB>/categories` affiche les quatre catégories. **Réussi.**
 
 Limite actuelle : l'accès est en `http`, sans chiffrement. N'utiliser que les comptes de test tant que le HTTPS n'est pas en place.
+
+## 8. Test de connexion avec Postman (16/12/2026)
+
+Le mot de passe du compte de test se copie depuis son poste, sans s'afficher :
+
+```powershell
+ssh wns-server 'grep ^SEED_USER_PASSWORD= apps/Based-repo-for-deploiement-on-vps/.env | cut -d= -f2' | Set-Clipboard
+```
+
+1. `POST /auth/login` avec `{"email": "user@example.com", "password": "..."}` : `200` et un `token`.
+2. `GET /books`, onglet Authorization, type Bearer Token avec ce jeton : `200` et la liste des livres.
+
+Le jeton expire au bout d'une heure. Une erreur « Jeton invalide ou expiré » peut aussi venir d'un jeton copié en partie.
+
+## 9. Consulter la base avec Adminer (16/12/2026)
+
+Adminer n'écoute que sur le serveur. On y accède par un tunnel SSH ouvert depuis son poste, qui reste actif tant que la commande tourne (`Ctrl+C` pour le fermer) :
+
+```powershell
+ssh -N -L 8080:127.0.0.1:8080 wns-server
+```
+
+Ouvrir `http://localhost:8080` : système **PostgreSQL**, serveur `db`, utilisateur `postgres`, base `app`, mot de passe `DB_PASSWORD` du `.env`.
+
+Constat : la table `users` ne contient pas les mots de passe mais leur empreinte (`password_hash`, Argon2id).
+
+## 10. Questions de compréhension
+
+### 1. Pourquoi publier le port 7700 sur `127.0.0.1` et pas sur `0.0.0.0` ?
+
+Avec `127.0.0.1`, seul le serveur lui-même peut atteindre le port 7700 : les visiteurs d'Internet sont obligés de passer par le Nginx du serveur. Avec `0.0.0.0`, toute machine capable de joindre le serveur par le réseau atteindrait l'application directement, en contournant ce Nginx, donc le futur HTTPS et les filtres qu'on y placera.
+
+Sur notre VM, l'hôte redirige depuis Internet les ports que nous connaissons vers le SSH et vers le port web (80) seulement : le risque viendrait surtout des autres machines du réseau interne partagé (`10.10.10.x`). Un pare-feu `ufw` ne suffirait pas à les bloquer, car Docker ouvre ses ports en passant devant lui.
+
+### 2. Où sont les données de PostgreSQL, et que fait `docker compose down -v` ?
+
+Les données sont dans le volume Docker `pgdata`, stocké sur le disque du serveur, en dehors du conteneur : elles survivent à sa suppression. `docker compose down` supprime les conteneurs mais garde le volume ; avec `-v`, le volume est supprimé aussi et la base est effacée. Au démarrage suivant, les migrations recréent les tables et le seed recrée les deux comptes de test, les catégories et les livres de départ, mais tout ce qui avait été ajouté ou modifié depuis (nouveaux comptes, nouveaux livres) est perdu.
+
+### 3. Au redémarrage de `api`, le seed recrée-t-il les utilisateurs ?
+
+Non. Le seed s'exécute à chaque démarrage, mais il est idempotent : avant de créer un élément, il vérifie qu'il n'existe pas déjà (pour les utilisateurs, `if (await users.existsBy({ email: u.email })) continue;` dans `src/seed.ts`). Conséquences : changer un `SEED_..._PASSWORD` dans `.env` ne change pas le mot de passe d'un compte existant, et un compte ou un livre de départ supprimé revient au redémarrage suivant.
+
+### 4. Pourquoi des migrations plutôt que `synchronize: true` en production ?
+
+`synchronize: true` modifie la base automatiquement pour la faire ressembler au code, sans relecture : renommer ou retirer un champ peut supprimer une colonne et ses données. Une migration est un fichier écrit, relu et versionné qui décrit chaque changement ; elle s'applique une seule fois, dans l'ordre, de la même façon sur tous les environnements, et peut prévoir un retour arrière. Ici, `src/data-source.ts` met `synchronize: false` et `migrationsRun: true` : les migrations en attente sont jouées au démarrage.
+
+### 5. Pourquoi `.env` n'est-il pas dans Git, et comment l'application le reçoit-elle ?
+
+Il contient des secrets (mot de passe de la base, clé de signature des jetons, mots de passe des comptes). Un dépôt, surtout public, les exposerait, et l'historique Git les garderait même après suppression du fichier. Il est donc listé dans `.gitignore`, et chaque environnement a le sien. Docker Compose lit `.env` au lancement, remplace les `${...}` de `docker-compose.yml` et transmet les valeurs aux conteneurs sous forme de variables d'environnement, que l'application lit avec `process.env`.
