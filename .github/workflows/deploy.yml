@@ -15,7 +15,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Les tests de sécurité d'abord
+  pentest:
+    uses: ./.github/workflows/pentest.yml
+    permissions:
+      contents: read
+
+  # « needs » : si un test échoue, le déploiement n'a pas lieu
   deploy:
+    needs: pentest
     runs-on: ubuntu-latest
     steps:
       # Hôte connu : le serveur doit présenter la clé enregistrée dans SSH_KNOWN_HOSTS
