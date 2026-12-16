@@ -156,3 +156,110 @@ Non. Le seed s'exécute à chaque démarrage, mais il est idempotent : avant de 
 ### 5. Pourquoi `.env` n'est-il pas dans Git, et comment l'application le reçoit-elle ?
 
 Il contient des secrets (mot de passe de la base, clé de signature des jetons, mots de passe des comptes). Un dépôt, surtout public, les exposerait, et l'historique Git les garderait même après suppression du fichier. Il est donc listé dans `.gitignore`, et chaque environnement a le sien. Docker Compose lit `.env` au lancement, remplace les `${...}` de `docker-compose.yml` et transmet les valeurs aux conteneurs sous forme de variables d'environnement, que l'application lit avec `process.env`.
+
+## 11. Déploiement automatique (16/12/2026)
+
+Un `push` sur `main` suffit : GitHub Actions se connecte au serveur en SSH et lance [`deploy.sh`](../deploy.sh).
+
+```
+push sur main → .github/workflows/deploy.yml → SSH (utilisateur deploy) → deploy.sh → nouvelle version en ligne
+```
+
+On travaille sur `dev`, puis on fusionne dans `main` pour déployer.
+
+### 11.1 Le script `deploy.sh`
+
+| Étape | Détail |
+|---|---|
+| Arrêt à la première erreur | `set -euo pipefail` |
+| Fonctionne depuis n'importe quel dossier | il se place d'abord dans son propre dossier |
+| Contrôles | `.env` présent, branche `main`, aucun fichier suivi modifié sur le serveur |
+| Mise à jour | `git pull --ff-only`, puis le script se relance pour utiliser sa nouvelle version |
+| Construction puis démarrage | `docker compose build` avant `up -d` : si la construction échoue, l'ancienne version reste en ligne |
+| Prise en compte de `default.conf` | le conteneur `nginx` est recréé |
+| Vérification | `/categories` doit répondre (30 essais), sinon journaux et code d'erreur |
+| Nettoyage | `docker image prune -f` : les volumes, donc la base, ne sont pas touchés |
+
+Une ligne `curl: (22) ... 502` suivie de « Déploiement réussi. » est normale : l'API n'avait pas fini de démarrer au premier essai.
+
+### 11.2 Compte et clé réservés au déploiement
+
+Sur le serveur, un compte `deploy` sans mot de passe et sans `sudo`, avec sa propre copie du projet et du `.env` :
+
+```bash
+sudo adduser --disabled-password --gecos deploy deploy
+sudo usermod -aG docker deploy
+sudo -iu deploy git clone https://github.com/ChSPN/Based-repo-for-deploiement-on-vps.git apps/Based-repo-for-deploiement-on-vps
+sudo install -o deploy -g deploy -m 600 ~ubuntu/apps/Based-repo-for-deploiement-on-vps/.env /home/deploy/apps/Based-repo-for-deploiement-on-vps/.env
+```
+
+Sur son poste, une clé dédiée, sans phrase secrète puisqu'aucune personne n'est là pour la saisir :
+
+```powershell
+ssh-keygen -t ed25519 -C "github-actions" -N '""' -f $HOME\.ssh\id_ed25519_github
+```
+
+Sa partie publique est placée dans `/home/deploy/.ssh/authorized_keys` (droits 600, dossier 700), précédée d'une restriction :
+
+```
+restrict,command="bash /home/deploy/apps/Based-repo-for-deploiement-on-vps/deploy.sh" ssh-ed25519 AAAA... github-actions
+```
+
+Avec cette clé, le serveur lance toujours `deploy.sh`, quelle que soit la commande demandée ; les tunnels et le terminal interactif sont refusés. Vérifié : demander `ls` lance le déploiement.
+
+Pour remplacer la clé (perte ou fuite) : en créer une nouvelle, remplacer la ligne dans `authorized_keys`, puis mettre à jour `SSH_PRIVATE_KEY`.
+
+### 11.3 Les secrets GitHub
+
+Dans **Settings → Secrets and variables → Actions** :
+
+| Secret | Contenu |
+|---|---|
+| `SSH_HOST` | adresse du serveur |
+| `SSH_PORT` | port SSH |
+| `SSH_USER` | `deploy` |
+| `SSH_PRIVATE_KEY` | clé privée dédiée, en entier |
+| `SSH_KNOWN_HOSTS` | la ligne `ecdsa` du serveur, lue dans son `known_hosts` |
+| `APP_DIR` | `/home/deploy/apps/Based-repo-for-deploiement-on-vps` |
+
+Avec la clé restreinte, le chemin réellement exécuté est celui d'`authorized_keys` : si le projet est déplacé, il faut le corriger à cet endroit aussi.
+
+### 11.4 Le workflow
+
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) se déclenche sur un `push` sur `main` ou à la demande (**Actions → Déploiement → Run workflow**). Il vérifie l'empreinte du serveur à partir de `SSH_KNOWN_HOSTS`, utilise `appleboy/ssh-action` à une version figée, et n'autorise qu'un déploiement à la fois (`concurrency`).
+
+### 11.5 Validation
+
+| Déploiement | Modification | Résultat |
+|---|---|---|
+| #1 | ajout du workflow | réussi |
+| #2 | catégorie « Poésie » et un livre dans le seed | réussi, visible sur `/categories` |
+| #3 | `RUN exit 1` ajouté au `Dockerfile` | échec, l'ancienne version a continué de répondre (200) |
+| #4 | `git revert` de la panne | réussi |
+
+![Déploiements dans GitHub Actions](captures/github-actions.webp)
+
+### 11.6 En cas d'échec
+
+Ouvrir le déploiement rouge dans l'onglet Actions et lire la fin du journal.
+
+- Échec à la construction : l'ancienne version reste en ligne. Corriger, ou annuler avec `git revert`, puis pousser.
+- « des fichiers ont été modifiés sur le serveur » : quelqu'un a édité un fichier dans la copie de `deploy` ; reporter la modification dans Git, puis la retirer du serveur.
+- Erreur de connexion : vérifier les secrets `SSH_*` et la ligne d'`authorized_keys`.
+
+La copie du projet dans `/home/ubuntu/apps` ne sert plus aux déploiements et n'est plus à jour : ne pas y lancer `docker compose up`, qui remettrait en ligne une ancienne version.
+
+### 11.7 Limites connues
+
+- Seul un échec **à la construction** préserve l'ancienne version. Si l'image se construit mais que l'application ne démarre pas, l'ancienne version est déjà remplacée : le déploiement passe au rouge et il faut annuler le commit.
+- Le compte `deploy` est membre du groupe `docker`, ce qui équivaut en pratique à des droits administrateur. La restriction de la clé est la protection principale ; elle n'empêche pas qu'un code malveillant poussé sur `main` soit exécuté sur le serveur.
+
+### 11.8 Questions du guide
+
+**À quoi servent `chmod` et `+x` ?** `chmod` règle les droits d'un fichier ; `+x` ajoute le droit de l'exécuter. Ce droit est enregistré dans Git (`git update-index --chmod=+x deploy.sh`).
+
+**Pourquoi une version figée de l'action ?** Avec `@master`, le code exécuté peut changer à tout moment sans relecture, alors qu'il reçoit la clé SSH. Une version figée reste celle qu'on a choisie ; un identifiant de commit serait encore plus sûr, car une étiquette peut être déplacée.
+
+**Que se passe-t-il si le `git pull` modifie `deploy.sh` ?** Le script en cours pourrait exécuter un mélange d'ancien et de nouveau. Tout est donc dans une fonction, lue en entier avant de s'exécuter, et le script se relance après la mise à jour.
+
+**Pourquoi ne pas faire `docker compose down -v` à chaque déploiement ?** `-v` supprime le volume, donc la base de données (voir la question 2 de la section 10).
