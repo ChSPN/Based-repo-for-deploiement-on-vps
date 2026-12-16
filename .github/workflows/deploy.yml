@@ -1,0 +1,42 @@
+name: Déploiement
+
+# À chaque push sur main, et à la demande (bouton « Run workflow »)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Le job n'a besoin d'aucun droit sur le dépôt
+permissions: {}
+
+# Un seul déploiement à la fois : le suivant attend la fin de celui en cours
+concurrency:
+  group: deploiement-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      # Hôte connu : le serveur doit présenter la clé enregistrée dans SSH_KNOWN_HOSTS
+      - name: Calculer l'empreinte du serveur
+        id: hote
+        env:
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          empreinte=$(printf '%s\n' "$SSH_KNOWN_HOSTS" | ssh-keygen -lf - | awk '{print $2}')
+          test -n "$empreinte"
+          echo "empreinte=$empreinte" >> "$GITHUB_OUTPUT"
+
+      # Version figée : avec @master, le code exécuté pourrait changer sans prévenir
+      - name: Déployer sur le VPS
+        uses: appleboy/ssh-action@v1.2.5
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          port: ${{ secrets.SSH_PORT }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fingerprint: ${{ steps.hote.outputs.empreinte }}
+          # Côté serveur, la clé est limitée à deploy.sh (command= dans authorized_keys)
+          script: bash "${{ secrets.APP_DIR }}/deploy.sh"
