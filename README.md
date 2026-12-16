@@ -3,6 +3,11 @@
 API REST de gestion de livres, support de l'atelier **Déploiement, CI/CD et tests de pénétration**.
 👉 Le sujet de l'atelier est dans [`ATELIER.md`](./ATELIER.md).
 
+## Documentation
+
+- [RunBook du serveur](docs/RunBook-vps.md) : accès SSH et sécurité
+- [RunBook de déploiement](docs/RunBook-deploiement.md) : exploiter, dépanner et réinstaller l'application
+
 ## Lancer en local
 
     cp .env.example .env        # puis adapte les valeurs
