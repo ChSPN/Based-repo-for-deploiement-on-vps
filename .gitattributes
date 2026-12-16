@@ -1,0 +1,2 @@
+# Les scripts exécutés sur Linux gardent des fins de ligne Linux (LF), même sous Windows.
+*.sh text eol=lf
