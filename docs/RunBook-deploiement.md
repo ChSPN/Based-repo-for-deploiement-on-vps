@@ -2,7 +2,7 @@
 
 API REST de la librairie Maison Lefèvre, hébergée sur un VPS. Ce document permet à un autre développeur de l'exploiter, de la dépanner et de la réinstaller.
 
-La préparation du serveur (accès SSH, sécurité) est décrite dans [RunBook-vps.md](RunBook-vps.md). Installation réalisée le 16/12/2026.
+La préparation du serveur (accès SSH, sécurité) est décrite dans [RunBook-vps.md](RunBook-vps.md), les tests de sécurité dans [RunBook-pentest.md](RunBook-pentest.md). Installation réalisée le 16/12/2026.
 
 > Aucun mot de passe, secret ni contenu du fichier `.env` ne doit figurer dans ce fichier. `<IP>` et `<PORT WEB>` sont à remplacer par les valeurs du serveur.
 
@@ -11,7 +11,7 @@ La préparation du serveur (accès SSH, sécurité) est décrite dans [RunBook-v
 | Question | Réponse |
 |---|---|
 | Adresse publique | `http://<IP>:<PORT WEB>` |
-| Comment déployer ? | fusionner dans `main`, puis pousser |
+| Comment déployer ? | Pull Request de `dev` vers `main`, puis fusion ; les tests de sécurité passent d'abord |
 | Où est le code en production ? | `/home/deploy/apps/Based-repo-for-deploiement-on-vps` |
 | Où sont les secrets ? | `.env` dans ce dossier ; secrets GitHub Actions |
 | Qu'est-ce qui tourne ? | conteneurs `db`, `api`, `nginx`, `adminer`, et le Nginx de l'hôte |
@@ -56,12 +56,11 @@ Les commandes se lancent depuis son poste (PowerShell).
 
 ### Déployer une nouvelle version
 
-Travailler sur `dev`, puis :
+Travailler sur `dev` et pousser, ouvrir une Pull Request vers `main`, attendre que `Pentest` soit vert, puis fusionner. Ensuite, remettre son poste à jour :
 
 ```powershell
-git switch main
-git merge dev
-git push
+git fetch
+git merge origin/main
 ```
 
 Suivre le résultat dans l'onglet **Actions** de GitHub : coche = en ligne, croix = échec (voir la [section 3](#3-en-cas-de-problème)).
@@ -108,6 +107,7 @@ Ouvrir `http://localhost:8080` : système **PostgreSQL**, serveur `db`, utilisat
 
 | Symptôme | Cause probable | Que faire |
 |---|---|---|
+| `pentest` rouge, `deploy` non lancé | un test de sécurité échoue | voir [RunBook-pentest.md](RunBook-pentest.md) |
 | Déploiement rouge pendant la construction | erreur dans le code ou le `Dockerfile` | l'ancienne version reste en ligne ; corriger, ou `git revert` |
 | Déploiement rouge : « l'application ne répond pas » | l'application plante au démarrage ; l'ancienne version a été remplacée | lire les journaux de `api`, puis `git revert` |
 | « des fichiers ont été modifiés sur le serveur » | fichier édité à la main dans la copie de `deploy` | reporter la modification dans Git, puis la retirer du serveur |
@@ -229,7 +229,7 @@ ssh wns-server 'docker exec based-repo-for-deploiement-on-vps-api-1 printenv SEE
 
 ```mermaid
 flowchart LR
-    P["push sur main"] --> G["GitHub Actions<br/>deploy.yml"]
+    P["push sur main"] --> G["GitHub Actions<br/>pentest puis deploy"]
     G -->|"SSH, utilisateur deploy"| S["deploy.sh"]
     S --> C{"construction<br/>réussie ?"}
     C -->|"oui"| U["redémarrage<br/>puis vérification"]
@@ -295,7 +295,7 @@ Avec la clé restreinte, le chemin réellement exécuté est celui d'`authorized
 
 ### 5.4 Le workflow
 
-[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) se déclenche sur un `push` sur `main` ou à la demande. Il vérifie l'empreinte du serveur à partir de `SSH_KNOWN_HOSTS`, utilise `appleboy/ssh-action` à une version figée, et n'autorise qu'un déploiement à la fois (`concurrency`).
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) se déclenche sur un `push` sur `main` ou à la demande. Le job `deploy` attend la réussite du job `pentest`. Il vérifie l'empreinte du serveur à partir de `SSH_KNOWN_HOSTS`, utilise `appleboy/ssh-action` à une version figée, et n'autorise qu'un déploiement à la fois (`concurrency`).
 
 ## 6. Tests réalisés
 
@@ -313,6 +313,8 @@ Avec la clé restreinte, le chemin réellement exécuté est celui d'`authorized
 | Déploiement #4 : `git revert` de la panne | réussi |
 
 ![Déploiements dans GitHub Actions](captures/github-actions.webp)
+
+Les tests de sécurité et leur validation sont dans [RunBook-pentest.md](RunBook-pentest.md).
 
 ## 7. Limites et améliorations
 

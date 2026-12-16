@@ -7,6 +7,7 @@ API REST de gestion de livres, support de l'atelier **Déploiement, CI/CD et tes
 
 - [RunBook du serveur](docs/RunBook-vps.md) : accès SSH et sécurité
 - [RunBook de déploiement](docs/RunBook-deploiement.md) : exploiter, dépanner et réinstaller l'application
+- [RunBook des tests de sécurité](docs/RunBook-pentest.md) : scénarios d'attaque, blocage du déploiement
 
 ## Lancer en local
 
